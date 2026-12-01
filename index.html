@@ -139,18 +139,19 @@ label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:14px 
 <div id="sh">
  <div class="grab"></div>
  <h2 id="st" style="font-size:18px;margin:0">Tambah Transaksi</h2>
- <div class="seg" id="seg"><button data-t="out" onclick="setType('out')">Pengeluaran</button><button data-t="in" onclick="setType('in')">Pemasukan</button></div>
+ <div class="seg" id="seg" style="grid-template-columns:1fr 1fr 1fr"><button data-t="out" onclick="setType('out')">Pengeluaran</button><button data-t="in" onclick="setType('in')">Pemasukan</button><button data-t="tt" onclick="setType('tt')">Tarik Tunai</button></div>
+ <div id="ttn" class="sub" style="display:none;margin-top:10px">Uang keluar dari Online dan otomatis masuk ke Cash.</div>
  <label>Nominal</label>
  <div class="amt"><span>Rp</span><input id="fa" inputmode="numeric" placeholder="0" autocomplete="off" oninput="fmtAmt(this)"></div>
- <label>Metode</label>
- <div class="seg" id="mseg" style="margin-top:0"><button data-m="cash" onclick="setM('cash')">Cash</button><button data-m="online" onclick="setM('online')">Online</button></div>
- <label>Kategori</label>
- <div class="chips" id="fc"></div>
+ <div id="wm"><label>Metode</label>
+ <div class="seg" id="mseg" style="margin-top:0"><button data-m="cash" onclick="setM('cash')">Cash</button><button data-m="online" onclick="setM('online')">Online</button></div></div>
+ <div id="wk"><label>Kategori</label>
+ <div class="chips" id="fc"></div></div>
  <div class="r2"><div><label>Tanggal</label><input type="date" id="fd"></div><div><label>Catatan (opsional)</label><input id="fk" maxlength="120" placeholder="mis. makan siang"></div></div>
  <div class="btns"><button class="btn dng" id="fdel" onclick="askDel()">Hapus</button><button class="btn pri" id="fs" onclick="save()">Simpan</button></div>
 </div>
 
-<div id="cf"><div><h2 style="font-size:18px;margin:0">Hapus transaksi ini?</h2><p>Baris ini akan dihapus dari spreadsheet dan tidak bisa dikembalikan dari aplikasi.</p>
+<div id="cf"><div><h2 style="font-size:18px;margin:0" id="cft">Hapus transaksi ini?</h2><p id="cfp">Baris ini akan dihapus dari spreadsheet dan tidak bisa dikembalikan dari aplikasi.</p>
  <div class="btns" style="margin:0"><button class="btn ghost" style="flex:1" onclick="$('#cf').classList.remove('on')">Batal</button><button class="btn dng" style="flex:1" id="cfy" onclick="doDel()">Ya, hapus</button></div></div></div>
 <div id="toast"></div>
 
@@ -191,6 +192,10 @@ function prevRange(f,t){const a=pdt(f),n=Math.round((pdt(t)-a)/864e5)+1;const pt
 const inR=(l,f,t)=>l.filter(x=>x.date>=f&&x.date<=t);
 const tot=(l,ty)=>l.filter(x=>x.type===ty).reduce((s,x)=>s+x.amt,0);
 const rowN=x=>+x.id.split(':')[1];
+const TT='Tarik Tunai',isT=x=>x.kat===TT;
+// jatah cash dari tarik tunai: pemakaian cash menghabiskan jatah ini (x.cov) dan tidak mengurangi saldo lagi
+function calcCov(){let pool=0;[...S.tx].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:rowN(a)-rowN(b)).forEach(x=>{x.cov=0;if(x.m!=='cash')return;if(x.type==='in'&&isT(x))pool+=x.amt;else if(x.type==='out'){const c=Math.min(x.amt,pool);x.cov=c;pool-=c}})}
+const sumCov=l=>l.reduce((s,x)=>s+(x.cov||0),0);
 
 /* ---------- render ---------- */
 function go(v){S.view=v;render();scrollTo(0,0)}
@@ -204,21 +209,22 @@ function render(){
 }
 function home(){
  const[f,t]=range(),cur=inR(S.tx,f,t),[pf,pt]=prevRange(f,t),prv=inR(S.tx,pf,pt);
- const inn=tot(cur,'in'),out=tot(cur,'out'),pout=tot(prv,'out');
+ const curR=cur.filter(x=>!isT(x)),prvR=prv.filter(x=>!isT(x));
+ const inn=tot(curR,'in'),out=tot(curR,'out'),pout=tot(prvR,'out'),saldo=inn-(tot(cur,'out')-sumCov(cur));
  const today=ymd(new Date()),end=t<today?t:today,days=Math.max(1,Math.round((pdt(end)-pdt(f))/864e5)+1);
  const P=[['today','Hari ini'],['week','Minggu ini'],['month','Bulan ini'],['custom','Kustom']];
  let h=`<div class="top"><div><h1>Catatan Keuangan</h1><div class="sub">${fd(f)}${f!==t?' – '+fd(t):''}</div></div></div>
  <div class="chips per">${P.map(p=>`<button class="chip ${S.per===p[0]?'on':''}" onclick="setPer('${p[0]}')">${p[1]}</button>`).join('')}</div>`;
  if(S.per==='custom')h+=`<div class="dates"><input type="date" value="${f}" onchange="S.from=this.value;render()"><input type="date" value="${t}" onchange="S.to=this.value;render()"></div>`;
- h+=`<div class="hero"><small>Saldo bersih</small><div class="big">${rp(inn-out)}</div>
+ h+=`<div class="hero"><small>Saldo bersih</small><div class="big">${rp(saldo)}</div>
  <div class="two"><div><small>Pemasukan</small><b>${rp(inn)}</b></div><div><small>Pengeluaran</small><b>${rp(out)}</b></div></div></div>`;
- const wal=m=>{const l=cur.filter(x=>x.m===m),i=tot(l,'in'),o=tot(l,'out'),a=S.tx.filter(x=>x.m===m);return{i,o,n:i-o,all:tot(a,'in')-tot(a,'out')}};
+ const wal=m=>{const l=cur.filter(x=>x.m===m),cv=sumCov(l),i=tot(l,'in'),o=tot(l,'out'),a=S.tx.filter(x=>x.m===m),acv=sumCov(a);return{i:i-cv,o,n:i-(o-cv),all:tot(a,'in')-(tot(a,'out')-acv)}};
  const wc=wal('cash'),wo=wal('online');
  const wcard=(nm,c,w)=>`<div class="wl"><div class="sub"><i class="dot" style="background:${c}"></i>${nm}</div><b>${rp(w.n)}</b><div class="sub">Masuk ${rp(w.i)}</div><div class="sub">Keluar ${rp(w.o)}</div></div>`;
- h+=`<div class="card"><h2>Cash &amp; Online</h2><div class="wal">${wcard('Cash','#f59e0b',wc)}${wcard('Online','#4b5cf0',wo)}</div><div class="sub" style="margin-top:12px">Sisa keseluruhan · Cash ${rp(wc.all)} · Online ${rp(wo.all)}</div></div>`;
+ h+=`<div class="card"><h2>Cash &amp; Online</h2><div class="wal">${wcard('Cash','#f59e0b',wc)}${wcard('Online','#4b5cf0',wo)}</div><div class="sub" style="margin-top:12px">Sisa keseluruhan · Cash ${rp(wc.all)} · Online ${rp(wo.all)}</div><div class="cr"><button class="btn ghost" style="flex:1" onclick="openTT()">⇄ Tarik Tunai (Online → Cash)</button></div></div>`;
  if(!cur.length){h+=`<div class="card empty"><b>Belum ada transaksi di periode ini</b>Ketuk tombol + untuk mencatat pemasukan atau pengeluaran pertamamu.</div>`;$('#main').innerHTML=h;return}
  // kategori
- const C={};cur.filter(x=>x.type==='out').forEach(x=>C[x.kat||'Tanpa kategori']=(C[x.kat||'Tanpa kategori']||0)+x.amt);
+ const C={};curR.filter(x=>x.type==='out').forEach(x=>C[x.kat||'Tanpa kategori']=(C[x.kat||'Tanpa kategori']||0)+x.amt);
  const cs=Object.entries(C).sort((a,b)=>b[1]-a[1]);
  let diff='Belum ada pembanding';
  if(pout>0){const p=Math.round((out-pout)/pout*100);diff=p===0?'Sama dengan sebelumnya':(p>0?'Naik ':'Turun ')+Math.abs(p)+'%'}
@@ -228,7 +234,7 @@ function home(){
  <div class="card wide"><div class="sub">Pengeluaran dibanding periode sebelumnya (${fd(pf)} – ${fd(pt)})</div><b style="color:${dc}">${diff}</b><div class="sub">Sebelumnya ${rp(pout)}</div></div></div>`;
  h+=`<div class="card"><h2>Pengeluaran harian</h2><div id="dc"></div></div>`;
  h+=`<div class="card"><h2>Pengeluaran per kategori</h2>${cs.length?cs.slice(0,8).map(([k,v])=>`<div class="bar"><div class="l"><span>${esc(k)}</span><span>${rp(v)} · ${Math.round(v/out*100)}%</span></div><div class="t"><i style="width:${v/cs[0][1]*100}%"></i></div></div>`).join(''):'<div class="sub">Belum ada pengeluaran.</div>'}</div>`;
- h+=`<div class="card"><h2>Tren ${Math.round((pdt(t)-pdt(f))/864e5)+1>62?'bulanan':'harian'}</h2><div class="lg"><span><i style="background:#0b9c8f"></i>Pemasukan</span><span><i style="background:#e0306b"></i>Pengeluaran</span></div>${trend(cur,f,t)}</div>`;
+ h+=`<div class="card"><h2>Tren ${Math.round((pdt(t)-pdt(f))/864e5)+1>62?'bulanan':'harian'}</h2><div class="lg"><span><i style="background:#0b9c8f"></i>Pemasukan</span><span><i style="background:#e0306b"></i>Pengeluaran</span></div>${trend(curR,f,t)}</div>`;
  const mx=Math.max(inn,out,1);
  h+=`<div class="card"><h2>Pemasukan vs pengeluaran</h2>
  <div class="bar"><div class="l"><span>Pemasukan</span><span>${rp(inn)}</span></div><div class="t"><i style="width:${inn/mx*100}%;background:#0b9c8f"></i></div></div>
@@ -258,7 +264,7 @@ const DAYS=['Min','Sen','Sel','Rab','Kam','Jum','Sab'],FULL=['Minggu','Senin','S
 function drawDay(){
  const el=$('#dc');if(!el)return;
  const[f,t]=range(),T=ymd(new Date()),by={};
- S.tx.forEach(x=>{if(x.type==='out')by[x.date]=(by[x.date]||0)+x.amt});
+ S.tx.forEach(x=>{if(x.type==='out'&&!isT(x))by[x.date]=(by[x.date]||0)+x.amt});
  let a=pdt(f);const e=pdt(t),cap=new Date(e);cap.setDate(cap.getDate()-30);if(a<cap)a=cap;
  const days=[];for(let d=new Date(a);d<=e;d.setDate(d.getDate()+1))days.push(ymd(d));
  let sel=S.day;if(!sel||sel<days[0]||sel>t)sel=(T>=days[0]&&T<=t)?T:t;
@@ -266,7 +272,7 @@ function drawDay(){
  let top='',tv=0;days.forEach(d=>{if((by[d]||0)>tv){tv=by[d];top=d}});
  const bars=days.map((d,i)=>{const v=by[d]||0,dt=pdt(d),lb=few?DAYS[dt.getDay()]:(i%5===0?String(dt.getDate()):'');
   return`<button class="db${d===sel?' on':''}${d>T?' fu':''}" onclick="pickDay('${d}')" aria-label="${fd(d)}: ${rp(v)}"><i style="height:${v?Math.max(4,Math.round(v/mx*100)):2}px"></i><em>${lb}</em></button>`}).join('');
- const sd=pdt(sel),rows=S.tx.filter(x=>x.type==='out'&&x.date===sel).sort(cmp);
+ const sd=pdt(sel),rows=S.tx.filter(x=>x.type==='out'&&!isT(x)&&x.date===sel).sort(cmp);
  el.innerHTML=`<div class="dk"><div><div class="sub">Hari ini</div><b>${rp(by[T]||0)}</b></div><div><div class="sub">Hari termahal</div><b>${tv?rp(tv):'–'}</b>${tv?`<div class="sub">${fd(top).slice(0,-5)}</div>`:''}</div></div>
  <div class="dbars">${bars}</div>
  <div class="dh"><span>${FULL[sd.getDay()]}, ${sd.getDate()} ${MON[sd.getMonth()]}</span><span>${rp(by[sel]||0)}</span></div>
@@ -303,8 +309,10 @@ function delCat(t,i){S.cats[t].splice(i,1);cats();saveCats()}
 let F=null;
 const sig=x=>[x.date,x.amt,x.ket,x.kat].join('|');
 function fmtAmt(el){const v=el.value.replace(/\D/g,'').replace(/^0+/,'');el.value=v?num(+v):''}
+function openTT(){openForm();setType('tt')}
 function openForm(id){
  const x=id?S.tx.find(v=>v.id===id):null;
+ if(x&&isT(x)){F={id:x.id,type:x.type,cat:x.kat,m:x.m,orig:x};askDel();return}
  F={id:id||null,type:x?x.type:'out',cat:x?x.kat:'',m:x?x.m:lastM(),orig:x};
  $('#fa').value=x?num(x.amt):'';$('#fd').value=x?x.date:ymd(new Date());$('#fk').value=x?x.ket:'';
  drawForm();$('#ov').classList.add('on');$('#sh').classList.add('on');
@@ -315,7 +323,8 @@ const lastM=()=>{try{return localStorage.getItem('lastM')==='online'?'online':'c
 function setM(m){F.m=m;drawForm()}
 function setType(t){if(F.id)return;F.type=t;F.cat='';drawForm()}
 function drawForm(){
- const l=S.cats[F.type];if(!F.cat&&l.length)F.cat=l[0];
+ const tt=F.type==='tt',l=tt?[]:S.cats[F.type];if(!tt&&!F.cat&&l.length)F.cat=l[0];
+ $('#wm').style.display=tt?'none':'';$('#wk').style.display=tt?'none':'';$('#ttn').style.display=tt?'':'none';
  $('#st').textContent=F.id?'Ubah Transaksi':'Tambah Transaksi';
  $('#seg').classList.toggle('lock',!!F.id);
  document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.t===F.type));
@@ -327,9 +336,14 @@ async function save(){
  const amt=Number($('#fa').value.replace(/\D/g,'')),date=$('#fd').value,ket=$('#fk').value.trim();
  if(!amt||amt<=0)return toast('Nominal wajib diisi dan harus lebih dari 0',1);
  if(!date)return toast('Tanggal wajib diisi',1);
- if(!F.cat)return toast('Pilih kategori dulu',1);
+ if(F.type!=='tt'&&!F.cat)return toast('Pilih kategori dulu',1);
  const b=$('#fs');b.disabled=true;b.textContent='Menyimpan…';
  try{
+  if(F.type==='tt'){
+   const k=ket||'Tarik tunai';
+   await run('addTx',{type:'out',amt,date,ket:k,kat:TT,m:'online'});
+   try{await run('addTx',{type:'in',amt,date,ket:k,kat:TT,m:'cash'})}catch(e){await load(true);throw new Error('Online sudah tercatat keluar, tapi Cash gagal masuk. Tambahkan pemasukan Cash secara manual. ('+msg(e)+')')}
+   closeForm();toast('Tarik tunai tersimpan ✓');await load(true);return}
   const o={type:F.type,amt,date,ket,kat:F.cat,m:F.m};
   if(F.id){o.id=F.id;o.sig=sig(F.orig);await run('updTx',o)}else await run('addTx',o);
   try{localStorage.setItem('lastM',F.m)}catch(e){}
@@ -337,10 +351,11 @@ async function save(){
  }catch(e){toast('Gagal menyimpan: '+msg(e),1)}
  finally{b.disabled=false;b.textContent='Simpan'}
 }
-function askDel(){$('#cf').classList.add('on')}
+function askDel(){const t=F&&F.orig&&isT(F.orig);$('#cft').textContent=t?'Hapus tarik tunai ini?':'Hapus transaksi ini?';$('#cfp').textContent=t?'Dua catatannya (Keluar di Online dan Masuk di Cash) akan dihapus sekaligus.':'Baris ini akan dihapus dari spreadsheet dan tidak bisa dikembalikan dari aplikasi.';$('#cf').classList.add('on')}
 async function doDel(){
  const b=$('#cfy');b.disabled=true;b.textContent='Menghapus…';
- try{await run('delTx',{id:F.id,sig:sig(F.orig)});$('#cf').classList.remove('on');closeForm();toast('Transaksi dihapus ✓');await load(true)}
+ try{const o=F.orig,rows=[o];if(isT(o)){const p=S.tx.find(y=>y.id!==o.id&&isT(y)&&y.date===o.date&&y.amt===o.amt&&y.type!==o.type);if(p)rows.push(p)}
+  rows.sort((a,b)=>rowN(b)-rowN(a));for(const r of rows)await run('delTx',{id:r.id,sig:sig(r)});$('#cf').classList.remove('on');closeForm();toast('Transaksi dihapus ✓');await load(true)}
  catch(e){toast('Gagal menghapus: '+msg(e),1)}
  finally{b.disabled=false;b.textContent='Ya, hapus'}
 }
@@ -348,7 +363,7 @@ async function doDel(){
 /* ---------- muat data ---------- */
 async function load(silent){
  if(!silent){S.loaded=false;S.err='';render()}
- try{const d=await run('getData');S.tx=d.tx.map(x=>({...x,m:x.m==='online'?'online':'cash'}));S.cats=d.cats;S.loaded=true;S.err=''}
+ try{const d=await run('getData');S.tx=d.tx.map(x=>({...x,m:x.m==='online'?'online':'cash'}));calcCov();S.cats=d.cats;S.loaded=true;S.err=''}
  catch(e){S.err=msg(e);if(/kunci/i.test(S.err)){S.err='';setup();toast('Cek URL dan kunci',1);return}}
  render();
 }
